@@ -120,13 +120,66 @@
     },
   };
 
+  /* ------------------------------ matérias próprias ------------------------------ */
+  const ACAT = [['geral', 'Geral'], ['cidades', 'Cidades'], ['policia', 'Polícia'], ['politica', 'Política'], ['economia', 'Economia'], ['esportes', 'Esportes'], ['entretenimento', 'Entretenimento'], ['educacao', 'Educação'], ['saude', 'Saúde'], ['mundo', 'Mundo'], ['tecnologia', 'Tecnologia']];
+  function articleForm(x) {
+    x = x || {};
+    return K.formModal({
+      title: x.id ? 'Editar matéria' : 'Nova matéria', wide: true,
+      html: UI.field('title', 'Título', UI.input('title', x.title, 'maxlength="200"')) +
+        UI.field('subtitle', 'Subtítulo (linha fina, opcional)', UI.input('subtitle', x.subtitle, 'maxlength="300"')) +
+        '<div class="row">' + UI.field('category', 'Editoria', UI.select('category', ACAT, x.category || 'geral')) +
+        UI.field('status', 'Situação', UI.select('status', [['publicada', 'Publicada (aparece no site)'], ['rascunho', 'Rascunho (só você vê)']], x.status || 'publicada')) + '</div>' +
+        '<div class="f" data-field="image_url"><label for="f-photo">Foto de capa</label><input type="file" id="f-photo" accept="image/jpeg,image/png,image/webp,image/gif"><input type="hidden" name="image_url" value="' + esc(x.image || '') + '"><div id="photo-prev" style="margin-top:8px">' + (x.image ? '<img src="' + esc(x.image) + '" alt="" style="max-width:220px;border-radius:8px">' : '') + '</div><span class="hint">JPG, PNG, WEBP ou GIF, até 5 MB.</span></div>' +
+        UI.field('image_credit', 'Crédito da foto (opcional)', UI.input('image_credit', x.image_credit, 'maxlength="120" placeholder="Divulgação / Nome do fotógrafo"')) +
+        UI.field('body', 'Texto da matéria', '<textarea id="f-body" name="body" rows="14" maxlength="30000">' + esc(x.body || '') + '</textarea>', { hint: 'Separe os parágrafos com uma linha em branco. Para um intertítulo, comece a linha com ## (ex.: ## Quem assume?).' }) +
+        '<div class="row">' + UI.field('author', 'Autor (vazio = seu nome)', UI.input('author', x.author, 'maxlength="80" placeholder="Redação"')) + '</div>' +
+        UI.check('featured', 'Destaque (aparece primeiro na página inicial)', !!x.featured),
+      afterRender: (form) => {
+        const file = form.querySelector('#f-photo'), hid = form.querySelector('[name=image_url]'), prev = form.querySelector('#photo-prev');
+        file.addEventListener('change', async () => {
+          const f = file.files[0]; if (!f) return;
+          if (f.size > 5 * 1024 * 1024) { UI.toastErr(new Error('A foto passa de 5 MB.')); file.value = ''; return; }
+          try { const r = await Api.upload('/api/admin/uploads', f); hid.value = r.url; prev.innerHTML = '<img src="' + esc(r.url) + '" alt="" style="max-width:220px;border-radius:8px"> <button type="button" class="btn btn-sm btn-outline" id="rm-photo">Remover foto</button>'; K.toastOk('Foto enviada.'); } catch (e) { UI.toastErr(e); }
+        });
+        prev.addEventListener('click', (ev) => { if (ev.target.id === 'rm-photo') { hid.value = ''; prev.innerHTML = ''; file.value = ''; } });
+      },
+      onSubmit: async (d) => { const r = x.id ? await Api.put('/api/admin/articles/' + x.id, d) : await Api.post('/api/admin/articles', d); K.toastOk(d.status === 'publicada' ? 'Matéria publicada.' : 'Rascunho salvo.'); return r; },
+    });
+  }
+  AdminViews.materias = {
+    async render(root) {
+      const f = { q: '', status: '', page: 1 };
+      root.innerHTML = UI.head('Matérias escritas por você', '<button class="btn" id="na">+ Nova matéria</button>') +
+        '<p class="sub">Aqui você escreve as matérias do Pulso67. As publicadas aparecem em <b>“Matérias do Pulso67”</b> na página inicial.</p>' +
+        '<div class="card"><div class="row" style="align-items:end">' + UI.field('q', 'Buscar pelo título', UI.input('q', '', '', 'search')) + UI.field('status', 'Situação', UI.select('status', [['', 'Todas'], ['publicada', 'Publicadas'], ['rascunho', 'Rascunhos']], '')) + '</div><div id="list"></div><div class="pager" id="pg"></div></div>';
+      const list = $('#list', root);
+      async function load() {
+        const r = await Api.get('/api/admin/articles' + Api.qs(f));
+        list.innerHTML = r.items.length ? UI.table(['Título', 'Editoria', 'Situação', 'Publicada em', ''], r.items.map((a) => '<tr><td><b>' + esc(a.title) + '</b>' + (a.featured ? ' <span class="badge warn">destaque</span>' : '') + '<br><span class="muted">Por ' + esc(a.author) + '</span></td><td>' + esc(a.category_label) + '</td><td>' + (a.status === 'publicada' ? '<span class="badge ok">Publicada</span>' : '<span class="badge muted">Rascunho</span>') + '</td><td>' + esc(a.published_at ? when(a.published_at) : '—') + '</td><td class="num">' + (a.status === 'publicada' ? '<a class="btn btn-sm btn-outline" href="' + esc(a.path) + '" target="_blank" rel="noopener">Ver</a> ' : '') + '<button class="btn btn-sm btn-outline" data-e="' + a.id + '">Editar</button> <button class="btn btn-sm btn-danger" data-d="' + a.id + '">Excluir</button></td></tr>').join('')) : UI.empty('Nenhuma matéria ainda. Clique em “Nova matéria” para escrever a primeira.');
+        UI.pager($('#pg', root), r, (p) => { f.page = p; load(); });
+      }
+      $('[name=q]', root).oninput = UI.debounce((ev) => { f.q = ev.target.value; f.page = 1; load(); }, 300);
+      $('[name=status]', root).onchange = (ev) => { f.status = ev.target.value; f.page = 1; load(); };
+      $('#na', root).onclick = () => then(articleForm(), load);
+      root.onclick = async (ev) => {
+        const e = ev.target.closest('[data-e]'), d = ev.target.closest('[data-d]');
+        try {
+          if (e) then(articleForm(await Api.get('/api/admin/articles/' + e.dataset.e)), load);
+          if (d && await UI.confirm({ title: 'Excluir matéria', message: 'Excluir esta matéria definitivamente?', danger: true, okText: 'Excluir' })) { await Api.del('/api/admin/articles/' + d.dataset.d); K.toastOk('Matéria excluída.'); await load(); }
+        } catch (err) { UI.toastErr(err); }
+      };
+      await load();
+    },
+  };
+
   /* ------------------------------ fontes RSS ------------------------------ */
   function feedForm(x) {
     x = x || {};
     return K.formModal({
       title: x.id ? 'Editar fonte' : 'Nova fonte',
-      html: UI.field('name', 'Nome (aparece no site)', UI.input('name', x.name, 'maxlength="60" placeholder="G1 Mato Grosso do Sul"')) +
-        UI.field('short_name', 'Rótulo curto (selo da notícia)', UI.input('short_name', x.short_name, 'maxlength="14" placeholder="G1 MS"')) +
+      html: UI.field('name', 'Nome (aparece no site)', UI.input('name', x.name, 'maxlength="60" placeholder="UOL Notícias"')) +
+        UI.field('short_name', 'Rótulo curto (selo da notícia)', UI.input('short_name', x.short_name, 'maxlength="14" placeholder="UOL"')) +
         UI.field('region', 'Região', UI.select('region', [['ms', 'Mato Grosso do Sul'], ['brasil', 'Brasil'], ['mundo', 'Mundo']], x.region || 'brasil')) +
         UI.field('url', 'Endereço do feed RSS', UI.input('url', x.url, 'inputmode="url" placeholder="https://..."'), { hint: 'Precisa ser um endereço de feed RSS ou Atom público.' }) +
         UI.field('site_url', 'Site do veículo (opcional)', UI.input('site_url', x.site_url, 'inputmode="url"')) +

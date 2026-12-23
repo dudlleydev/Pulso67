@@ -1,6 +1,6 @@
 # Pulso67 — A notícia que conecta MS
 
-Portal de notícias com **manchetes automáticas por RSS** (G1 Mato Grosso do Sul e UOL), **formulário de denúncia** (anônima ou identificada), **página de contato** e **painel administrativo** onde chegam as denúncias e mensagens.
+Portal de notícias com **manchetes automáticas por RSS** (UOL e fontes do mundo), **matérias escritas por você no painel**, **formulário de denúncia** (anônima ou identificada), **página de contato** e **painel administrativo** onde chegam as denúncias e mensagens.
 
 Sem dependências: só Node.js (versão **24 recomendada**; mínimo 22.13). Banco SQLite embutido no Node.
 
@@ -15,9 +15,11 @@ Sem dependências: só Node.js (versão **24 recomendada**; mínimo 22.13). Banc
 ## Como o site funciona
 - **Notícias:** a cada 5 minutos o servidor busca os feeds RSS cadastrados e guarda **só manchete, resumo curto, foto e o link** da matéria. Quem clica vai para o site de origem. O site público confere a cada 60 segundos se há novidades e mostra o aviso "↑ N novas notícias". Isso é atualização **automática em intervalos curtos**, não transmissão instantânea.
 - **Página da notícia:** ao clicar numa manchete, a matéria abre dentro do Pulso67 (`/noticia/ID`) com título, foto e o resumo do RSS; no final há o botão **Continuar lendo no G1 MS / UOL**, que leva à matéria original. O texto completo não é copiado (o RSS só traz um resumo e a matéria pertence ao veículo).
-- **Notícias do mundo:** além de G1 MS e UOL, o site já traz fontes internacionais (G1 Mundo, BBC News Brasil, DW Brasil, Google Notícias Mundo e BBC World em inglês). No menu há as regiões **Mato Grosso do Sul**, **Brasil** e **Mundo**. Cada fonte tem uma região, que você escolhe em Painel → Fontes RSS. Em sites que já estavam no ar, as fontes do mundo são adicionadas sozinhas na próxima inicialização (uma única vez; se você excluir alguma, ela não volta).
-- **Reserva do G1 MS:** se o feed do G1 falhar (bloqueio ou endereço mudou), o sistema tenta sozinho o Google Notícias filtrado no G1 MS. O painel continua mostrando o endereço cadastrado.
-- **Fontes:** no painel (**Fontes RSS**) você troca, adiciona ou desativa feeds. Os endereços padrão são `https://g1.globo.com/rss/g1/mato-grosso-do-sul/` e `https://rss.uol.com.br/feed/noticias.xml`. Se um deles mudar ou sair do ar, a fonte aparece com **Erro** e o motivo; basta editar o endereço.
+- **Matérias próprias:** no painel, em **Matérias (escrever)**, você escreve título, subtítulo, editoria, foto de capa e texto. As publicadas aparecem em "Matérias do Pulso67" na página inicial e abrem em `/materia/ID-título`. No texto, deixe uma linha em branco entre parágrafos e comece a linha com `##` para fazer um intertítulo. Rascunhos só aparecem para a equipe.
+- **Fotos enviadas:** ficam numa pasta `uploads` ao lado do banco de dados (fora do código), então não somem nos deploys. Pode trocar o local com `UPLOAD_DIR`.
+- **Notícias do mundo:** o site traz fontes internacionais (BBC News Brasil, DW Brasil, Google Notícias Mundo e BBC World em inglês). No menu há as regiões **Brasil** e **Mundo**. Cada fonte tem uma região, que você escolhe em Painel → Fontes RSS. Em sites que já estavam no ar, as fontes do mundo são adicionadas sozinhas na próxima inicialização (uma única vez).
+- **G1:** o G1 foi retirado das fontes. Em sites que já estavam no ar, as fontes do G1 são removidas sozinhas na próxima inicialização (uma única vez; as notícias delas saem junto).
+- **Fontes:** no painel (**Fontes RSS**) você troca, adiciona ou desativa feeds. O endereço padrão é `https://rss.uol.com.br/feed/noticias.xml`. Se um deles mudar ou sair do ar, a fonte aparece com **Erro** e o motivo; basta editar o endereço.
 - **Denúncias:** formulário na página inicial e em `/denuncia.html`. Cada envio recebe um protocolo (ex.: `D67-K7M2QX`) e aparece em **Painel > Denúncias**, com situação (nova, em análise, apurada, arquivada) e anotações internas. Se a pessoa marcar "anônima", nome e contato **não são gravados**. O IP não é guardado.
 - **Contato:** formulário em `/contato.html` (cai em **Painel > Mensagens**) e botões de WhatsApp/e-mail que aparecem quando você preencher em **Configurações**.
 - **Painel:** em `/admin/`. Não há botão para ele no site: só entra quem digitar o endereço. Perfis: **Administrador** (tudo) e **Editor** (denúncias, mensagens e notícias).

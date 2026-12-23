@@ -42,6 +42,8 @@ async function addUser(name, email, role) { return users.create({ name, email, p
 async function boot() {
   db.init();
   news.seedFeeds();
+  // fonte fictícia de MS só para os testes (o G1 não é mais padrão); fica na frente da UOL
+  db.run("INSERT INTO feeds (name, short_name, region, url, site_url, position) VALUES ('Fonte MS (teste)', 'MS Teste', 'ms', 'http://teste.invalid/ms.xml', '', -1)");
   await addUser('Dono Teste', 'dono@teste.com', 'admin');
   await addUser('Editor Teste', 'editor@teste.com', 'staff');
   const server = createServer();

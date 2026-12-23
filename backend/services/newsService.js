@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Notícias por RSS. Busca os feeds cadastrados (padrão: G1 Mato Grosso do Sul e UOL Notícias) a cada
+ * Notícias por RSS. Busca os feeds cadastrados (padrão: UOL Notícias e fontes do mundo) a cada
  * NEWS_REFRESH_MINUTES minutos e guarda SÓ manchete, resumo curto, foto e o link da matéria original.
  * O texto completo pertence ao veículo: o leitor sempre é levado ao site de origem.
  */
@@ -21,12 +21,10 @@ const TIMEOUT_MS = 15_000;
 const REGIONS = { ms: 'Mato Grosso do Sul', brasil: 'Brasil', mundo: 'Mundo' };
 const GOOGLE_MUNDO = 'https://news.google.com/rss/headlines/section/topic/WORLD?hl=pt-BR&gl=BR&ceid=BR:pt-419';
 const DEFAULT_FEEDS = [
-  { name: 'G1 Mato Grosso do Sul', short_name: 'G1 MS', region: 'ms', url: 'https://g1.globo.com/rss/g1/mato-grosso-do-sul/', site_url: 'https://g1.globo.com/ms/mato-grosso-do-sul/' },
   { name: 'UOL Notícias', short_name: 'UOL', region: 'brasil', url: 'https://rss.uol.com.br/feed/noticias.xml', site_url: 'https://www.uol.com.br/' },
 ];
 /** Fontes do mundo todo (adicionadas uma única vez em bancos que já existiam). */
 const WORLD_FEEDS = [
-  { name: 'G1 Mundo', short_name: 'G1 Mundo', region: 'mundo', url: 'https://g1.globo.com/rss/g1/mundo/', site_url: 'https://g1.globo.com/mundo/' },
   { name: 'BBC News Brasil', short_name: 'BBC Brasil', region: 'mundo', url: 'https://feeds.bbci.co.uk/portuguese/rss.xml', site_url: 'https://www.bbc.com/portuguese' },
   { name: 'DW Brasil', short_name: 'DW', region: 'mundo', url: 'https://rss.dw.com/xml/rss-br-all', site_url: 'https://www.dw.com/pt-br/' },
   { name: 'Google Notícias — Mundo', short_name: 'Google Mundo', region: 'mundo', url: GOOGLE_MUNDO, site_url: 'https://news.google.com/' },
@@ -34,17 +32,20 @@ const WORLD_FEEDS = [
 ];
 /** Se o endereço principal falhar, tenta estes (o painel continua mostrando o endereço cadastrado). */
 const FALLBACKS = {
-  'https://g1.globo.com/rss/g1/mundo/': [GOOGLE_MUNDO],
-  'https://g1.globo.com/rss/g1/mato-grosso-do-sul/': ['https://news.google.com/rss/search?q=site:g1.globo.com/ms&hl=pt-BR&gl=BR&ceid=BR:pt-419'],
 };
 function seedFeeds() {
   // bancos criados por versões antigas não têm a coluna "region"
   if (!db.all('PRAGMA table_info(feeds)').some((c) => c.name === 'region')) {
     db.exec("ALTER TABLE feeds ADD COLUMN region TEXT NOT NULL DEFAULT 'brasil'");
-    db.run("UPDATE feeds SET region = 'ms' WHERE url = ?", DEFAULT_FEEDS[0].url);
+    db.run("UPDATE feeds SET region = 'ms' WHERE url LIKE '%mato-grosso-do-sul%'");
   }
   const ins = (f, i) => db.run('INSERT OR IGNORE INTO feeds (name, short_name, region, url, site_url, position) VALUES (?, ?, ?, ?, ?, ?)', f.name, f.short_name, f.region, f.url, f.site_url, i);
   if (!db.get('SELECT 1 AS x FROM feeds LIMIT 1')) DEFAULT_FEEDS.forEach(ins);
+  // o G1 foi retirado a pedido do dono do site (uma única vez; as notícias dessas fontes saem junto)
+  if (!db.get("SELECT 1 AS x FROM settings WHERE key = 'g1_removed'")) {
+    db.run("DELETE FROM feeds WHERE url LIKE 'https://g1.globo.com/%'");
+    db.run("INSERT INTO settings (key, value) VALUES ('g1_removed', '1')");
+  }
   if (!db.get("SELECT 1 AS x FROM settings WHERE key = 'world_feeds_added'")) {
     WORLD_FEEDS.forEach((f, i) => ins(f, 10 + i));
     db.run("INSERT INTO settings (key, value) VALUES ('world_feeds_added', '1')");

@@ -93,9 +93,24 @@
       state.q = '';
       history.replaceState(null, '', url());
       const si = $('#q'); if (si) si.value = '';
-      buildChips(); load(true);
+      buildChips(); loadOwn(); load(true);
     };
     const src = $('#src-list'); if (src) src.innerHTML = state.sources.map((s) => '<li>' + (s.site_url ? '<a href="' + esc(s.site_url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.name) + '</a>' : esc(s.name)) + '</li>').join('');
+  }
+
+  /* Matérias escritas pela equipe (só na home sem filtro) */
+  async function loadOwn() {
+    const box = $('#materias'), grid = $('#mat-grid');
+    if (!box || !grid) return;
+    if (state.region || state.source || state.q) { box.hidden = true; return; }
+    try {
+      const r = await api('/api/articles?limit=7');
+      if (!r.items.length) { box.hidden = true; return; }
+      const card = (a, big) => '<a class="mat-card' + (big ? ' big' : '') + '" href="' + esc(a.path) + '">' + (a.image ? '<img src="' + esc(a.image) + '" alt="" loading="' + (big ? 'eager' : 'lazy') + '">' : '<div class="noimg-bg"></div>') +
+        '<div class="txt"><span class="badge">' + esc(a.category_label) + '</span><h3>' + esc(a.title) + '</h3>' + (big && a.summary ? '<p>' + esc(a.summary) + '</p>' : '') + '<span class="time">' + esc(ago(a.published_at)) + '</span></div></a>';
+      grid.innerHTML = r.items.map((a, i) => card(a, i === 0)).join('');
+      box.hidden = false;
+    } catch (e) { box.hidden = true; }
   }
 
   (async function boot() {
@@ -105,6 +120,7 @@
     try { state.sources = (await api('/api/sources')).items; } catch (e) { /* segue sem filtro */ }
     if (state.source && !state.region) { const sf = state.sources.find((s) => String(s.id) === state.source); if (sf) state.region = sf.region; }
     buildChips();
+    loadOwn();
     await load(true);
     moreEl.addEventListener('click', async () => { state.page += 1; moreEl.disabled = true; await load(false); moreEl.disabled = false; });
     $('#newbar button').addEventListener('click', () => { $('#newbar').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); load(true); });

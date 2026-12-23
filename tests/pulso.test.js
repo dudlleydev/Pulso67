@@ -27,18 +27,18 @@ test('leitor de RSS: título, link, resumo limpo, foto (http vira https) e data'
   assert.equal(atom.items[0].link, 'https://a.com/1');
 });
 
-test('o site abre sem login, traz as fontes padrão (G1 MS e UOL) e configurações públicas', async () => {
+test('o site abre sem login, traz as fontes padrão (UOL e as do mundo, sem G1) e configurações públicas', async () => {
   assert.equal((await anon.call('GET', '/api/health')).json.ok, true);
   const s = await anon.call('GET', '/api/site');
   assert.equal(s.json.settings.site_name, 'Pulso67');
   assert.ok(s.json.categories.length >= 5);
   const src = await anon.call('GET', '/api/sources');
   const nomes = src.json.items.map((x) => x.short);
-  assert.deepEqual(nomes.slice(0, 2), ['G1 MS', 'UOL']);
-  assert.deepEqual(src.json.items.slice(0, 2).map((x) => x.region), ['ms', 'brasil']);
+  assert.deepEqual(nomes.slice(0, 2), ['MS Teste', 'UOL']);
+  assert.ok(!nomes.some((n) => /G1/.test(n)), 'o G1 não é fonte padrão');
   const mundo = src.json.items.filter((x) => x.region === 'mundo');
   assert.ok(mundo.length >= 4 && nomes.includes('BBC Brasil'), 'fontes do mundo vêm cadastradas');
-  db.run("DELETE FROM feeds WHERE region = 'mundo'"); // os demais testes usam só G1 MS e UOL
+  db.run("DELETE FROM feeds WHERE region = 'mundo'"); // os demais testes usam só MS Teste e UOL
   assert.equal(anon.cookie, '', 'visitante não recebe cookie');
 });
 
@@ -47,7 +47,7 @@ test('notícias: busca feeds, guarda só manchete/resumo/link, filtra, busca e o
   feeds.feeds['/uol.xml'] = RSS([item(11), item(12)]);
   // aponta as fontes padrão para o servidor falso
   const list = (await admin.call('GET', '/api/admin/feeds')).json.items;
-  assert.equal((await admin.call('PUT', '/api/admin/feeds/' + list[0].id, { name: list[0].name, short_name: 'G1 MS', url: feeds.base + '/g1.xml', active: true, position: 0 })).status, 200);
+  assert.equal((await admin.call('PUT', '/api/admin/feeds/' + list[0].id, { name: list[0].name, short_name: 'MS Teste', url: feeds.base + '/g1.xml', active: true, position: 0 })).status, 200);
   assert.equal((await admin.call('PUT', '/api/admin/feeds/' + list[1].id, { name: list[1].name, short_name: 'UOL', url: feeds.base + '/uol.xml', active: true, position: 1 })).status, 200);
   const rr = await admin.call('POST', '/api/admin/news/refresh', {});
   assert.equal(rr.status, 200); assert.ok(rr.json.results.every((x) => x.ok), JSON.stringify(rr.json));
@@ -57,7 +57,7 @@ test('notícias: busca feeds, guarda só manchete/resumo/link, filtra, busca e o
   assert.ok(all.items[0].published_at.endsWith('Z'));
   assert.equal(all.items[0].link.startsWith('https://exemplo.com/'), true);
   const g1 = (await anon.call('GET', '/api/news?source=' + list[0].id)).json;
-  assert.equal(g1.total, 3); assert.ok(g1.items.every((n) => n.source.short === 'G1 MS'));
+  assert.equal(g1.total, 3); assert.ok(g1.items.every((n) => n.source.short === 'MS Teste'));
   const q = (await anon.call('GET', '/api/news?q=' + encodeURIComponent('notícia 12'))).json;
   assert.equal(q.total, 1);
   assert.equal((await anon.call('GET', '/api/news?q=%25')).json.total, 0, 'curinga % não vaza tudo');
@@ -89,7 +89,7 @@ test('fonte fora do ar: marca erro sem derrubar as outras nem apagar notícias',
   assert.equal(r.find((x) => x.name.includes('UOL')).ok, false);
   const f = (await admin.call('GET', '/api/admin/feeds')).json.items;
   assert.equal(f.find((x) => x.short_name === 'UOL').status, 'erro');
-  assert.equal(f.find((x) => x.short_name === 'G1 MS').status, 'ok');
+  assert.equal(f.find((x) => x.short_name === 'MS Teste').status, 'ok');
   assert.ok((await anon.call('GET', '/api/news')).json.total >= 5);
   delete feeds.status['/uol.xml'];
   feeds.feeds['/lixo.xml'] = '<html>nada</html>';
@@ -187,7 +187,7 @@ test('login: senha errada é recusada; painel exige sessão; logout encerra', as
 
 test('página da notícia: abre dentro do Pulso67 e termina com o botão para a fonte', async () => {
   feeds.feeds['/longa.xml'] = RSS([`<item><title>Matéria <b>longa</b> &amp; \"cheia\" &lt;script&gt;</title><link>https://g1.globo.com/ms/materia-longa.ghtml</link><guid>longa-1</guid><description><![CDATA[<img src="https://img.exemplo.com/l.jpg"/><p>${'Texto muito longo da matéria. '.repeat(40)}</p>]]></description><pubDate>${new Date().toUTCString()}</pubDate></item>`]);
-  const fid = (await admin.call('POST', '/api/admin/feeds', { name: 'G1 Mato Grosso do Sul (teste)', short_name: 'G1 MS', url: feeds.base + '/longa.xml', position: 5 })).json.id;
+  const fid = (await admin.call('POST', '/api/admin/feeds', { name: 'G1 Mato Grosso do Sul (teste)', short_name: 'MS Teste', url: feeds.base + '/longa.xml', position: 5 })).json.id;
   await admin.call('POST', '/api/admin/feeds/' + fid + '/refresh', {});
   const it = (await anon.call('GET', '/api/news?source=' + fid)).json.items[0];
   assert.ok(it.summary.length <= 261, 'lista traz resumo curto');
@@ -234,7 +234,7 @@ test('região Mundo: fonte do mundo filtra por região, e o banco antigo ganha a
   assert.equal((await admin.call('POST', '/api/admin/feeds/' + nid + '/refresh', {})).json.ok, true);
   const m = (await anon.call('GET', '/api/news?region=mundo')).json;
   assert.equal(m.total, 2); assert.ok(m.items.every((n) => n.source.short === 'MUN'));
-  assert.ok((await anon.call('GET', '/api/news?region=ms')).json.items.every((n) => n.source.short === 'G1 MS'));
+  assert.ok((await anon.call('GET', '/api/news?region=ms')).json.items.every((n) => n.source.short === 'MS Teste'));
   assert.ok((await anon.call('GET', '/api/news?region=invalida')).json.total >= 7, 'região desconhecida é ignorada');
   assert.equal((await anon.call('GET', '/api/sources')).json.items.find((x) => x.short === 'MUN').region, 'mundo');
   assert.equal((await admin.call('DELETE', '/api/admin/feeds/' + nid)).status, 200);
@@ -243,4 +243,55 @@ test('região Mundo: fonte do mundo filtra por região, e o banco antigo ganha a
   const old = new DatabaseSync(':memory:');
   old.exec("CREATE TABLE feeds (id INTEGER PRIMARY KEY, url TEXT UNIQUE)");
   assert.equal(old.prepare("SELECT COUNT(*) c FROM pragma_table_info('feeds') WHERE name='region'").get().c, 0);
+});
+
+test('matérias próprias: escrever no painel, rascunho x publicada, página, foto e segurança', async () => {
+  const novo = { title: 'Prefeitura anuncia <b>obras</b> no centro', subtitle: 'Resumo da matéria', category: 'cidades', status: 'rascunho',
+    body: 'Primeiro parágrafo com <script>alert(1)</script> e texto suficiente.\n\n## Intertítulo\n\nSegundo parágrafo.\nLinha seguinte.', featured: true };
+  assert.ok([401, 403].includes((await anon.call('POST', '/api/admin/articles', novo)).status), 'visitante não escreve');
+  assert.equal((await editor.call('POST', '/api/admin/articles', { ...novo, title: 'x' })).status, 422);
+  assert.equal((await editor.call('POST', '/api/admin/articles', { ...novo, image_url: 'https://evil.com/a.png' })).status, 422, 'só foto enviada pelo painel');
+  const c = await editor.call('POST', '/api/admin/articles', novo);
+  assert.equal(c.status, 201); const aid = c.json.id;
+  assert.equal((await anon.call('GET', '/api/articles')).json.total, 0, 'rascunho não aparece');
+  assert.equal((await anon.call('GET', '/api/articles/' + aid)).status, 404);
+  assert.equal((await editor.call('PUT', '/api/admin/articles/' + aid, { ...novo, status: 'publicada' })).status, 200);
+  const pub = (await anon.call('GET', '/api/articles')).json;
+  assert.equal(pub.total, 1); assert.match(pub.items[0].path, /^\/materia\/\d+-prefeitura-anuncia-b-obras-b-no-centro$/);
+  // página
+  const page = await fetch(ctx.base + pub.items[0].path);
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.ok(html.includes('<h1>Prefeitura anuncia &lt;b&gt;obras&lt;/b&gt; no centro</h1>'), 'título é escapado');
+  assert.ok(!html.includes('<script>alert(1)'), 'HTML do texto é escapado');
+  assert.ok(html.includes('<h2>Intertítulo</h2>') && html.includes('Linha seguinte.'));
+  assert.ok(!/\{\{/.test(html) && html.includes('rel="canonical" href="') && html.includes(pub.items[0].path + '"'));
+  const redir = await fetch(ctx.base + '/materia/' + aid, { redirect: 'manual' });
+  assert.equal(redir.status, 301); assert.equal(redir.headers.get('location'), pub.items[0].path);
+  assert.equal((await fetch(ctx.base + '/materia/9999')).status, 404);
+  assert.equal((await fetch(ctx.base + '/materia.html')).status, 404, 'modelo interno não é público');
+  assert.ok((await (await fetch(ctx.base + '/sitemap.xml')).text()).includes(pub.items[0].path));
+  // foto: confere os bytes, não o nome
+  const up = (body, type) => fetch(ctx.base + '/api/admin/uploads', { method: 'POST', headers: { Cookie: editor.cookie, 'X-CSRF-Token': editor.csrf, 'Content-Type': type }, body });
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)]);
+  assert.equal((await up(Buffer.from('<?php echo 1;'), 'image/png')).status, 422, 'arquivo falso é recusado');
+  const ok = await up(png, 'image/png'); assert.equal(ok.status, 201);
+  const url = (await ok.json()).url; assert.match(url, /^\/uploads\/[a-f0-9]{32}\.png$/);
+  const got = await fetch(ctx.base + url); assert.equal(got.status, 200); assert.equal(got.headers.get('content-type'), 'image/png');
+  assert.equal((await fetch(ctx.base + '/uploads/..%2f..%2fpackage.json')).status, 404);
+  assert.equal((await fetch(ctx.base + '/uploads/abc.png')).status, 404);
+  assert.equal((await editor.call('PUT', '/api/admin/articles/' + aid, { ...novo, status: 'publicada', image_url: url })).status, 200);
+  assert.equal((await anon.call('GET', '/api/articles/' + aid)).json.image, url);
+  assert.equal((await editor.call('DELETE', '/api/admin/articles/' + aid)).status, 200);
+  assert.equal((await anon.call('GET', '/api/articles')).json.total, 0);
+});
+
+test('o G1 não é mais fonte padrão e bancos antigos perdem as fontes do G1 uma única vez', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM feeds WHERE url LIKE '%g1.globo.com%'").n, 0);
+  db.run("INSERT INTO feeds (name, short_name, region, url) VALUES ('G1 velho', 'G1', 'ms', 'https://g1.globo.com/rss/g1/x/')");
+  news.seedFeeds(); // não repete: a flag já foi marcada
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM feeds WHERE url LIKE '%g1.globo.com%'").n, 1, 'só limpa na primeira vez');
+  db.run("DELETE FROM feeds WHERE short_name = 'G1'");
+  assert.ok(DatabaseSync);
 });

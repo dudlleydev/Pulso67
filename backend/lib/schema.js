@@ -62,6 +62,24 @@ CREATE TABLE IF NOT EXISTS feeds (
   last_count      INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS articles (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  title        TEXT NOT NULL,
+  subtitle     TEXT NOT NULL DEFAULT '',
+  category     TEXT NOT NULL DEFAULT 'geral',
+  body         TEXT NOT NULL DEFAULT '',
+  image_url    TEXT NOT NULL DEFAULT '',
+  image_credit TEXT NOT NULL DEFAULT '',
+  author       TEXT NOT NULL DEFAULT 'Redação',
+  status       TEXT NOT NULL DEFAULT 'rascunho' CHECK (status IN ('rascunho','publicada')),
+  featured     INTEGER NOT NULL DEFAULT 0 CHECK (featured IN (0,1)),
+  user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  published_at TEXT,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_articles_pub ON articles(status, published_at);
+
 CREATE TABLE IF NOT EXISTS news (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   feed_id      INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,

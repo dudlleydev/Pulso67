@@ -8,6 +8,8 @@ const auth = require('../services/authService');
 const settings = require('../services/settingsService');
 const news = require('../services/newsService');
 const reports = require('../services/reportService');
+const articles = require('../services/articleService');
+const uploads = require('../services/uploadService');
 const admin = require('../services/adminService');
 const users = require('../repositories/userRepository');
 const { E } = require('../lib/errors');
@@ -34,6 +36,8 @@ function buildRouter() {
   r.get('/api/news', (ctx) => { pub(ctx); return news.list(ctx.query); });
   r.get('/api/news/status', (ctx) => { pub(ctx); return news.status(ctx.query.after_id); });
   r.get('/api/news/:id', (ctx) => { pub(ctx); const n = news.getPublic(id(ctx)); if (!n) throw E.notFound('Notícia não encontrada.'); return n; });
+  r.get('/api/articles', (ctx) => { pub(ctx); return articles.list(ctx.query); });
+  r.get('/api/articles/:id', (ctx) => { pub(ctx); const a = articles.getPublic(id(ctx)); if (!a) throw E.notFound('Matéria não encontrada.'); return a; });
   r.post('/api/reports', { csrf: 'origin', rate: 'report' }, (ctx) => { ctx.status = 201; return reports.create(ctx.body); });
   r.post('/api/contact', { csrf: 'origin', rate: 'contact' }, (ctx) => { ctx.status = 201; return reports.createContact(ctx.body); });
 
@@ -61,6 +65,12 @@ function buildRouter() {
   r.get('/api/admin/news', N, (ctx) => news.adminList(ctx.query));
   r.put('/api/admin/news/:id', N, (ctx) => { news.setHidden(id(ctx), !!(ctx.body && ctx.body.hidden)); audit(ctx, ctx.body && ctx.body.hidden ? 'news.hide' : 'news.show', 'news', ctx.params.id); return { ok: true }; });
   r.post('/api/admin/news/refresh', { ...N, rate: 'backup' }, async (ctx) => { const out = await news.refreshAll(); audit(ctx, 'news.refresh', 'feed', null); return { results: out }; });
+  r.get('/api/admin/articles', N, (ctx) => articles.adminList(ctx.query));
+  r.get('/api/admin/articles/:id', N, (ctx) => articles.adminGet(id(ctx)));
+  r.post('/api/admin/articles', N, (ctx) => { const nid = articles.save(null, ctx.body, ctx.user); audit(ctx, 'article.create', 'article', nid); ctx.status = 201; return { id: nid }; });
+  r.put('/api/admin/articles/:id', N, (ctx) => { articles.save(id(ctx), ctx.body, ctx.user); audit(ctx, 'article.update', 'article', ctx.params.id); return { id: id(ctx) }; });
+  r.del('/api/admin/articles/:id', N, (ctx) => { articles.remove(id(ctx)); audit(ctx, 'article.delete', 'article', ctx.params.id); return { ok: true }; });
+  r.post('/api/admin/uploads', { ...N, raw: uploads.MAX, rate: 'upload' }, (ctx) => { ctx.status = 201; return uploads.saveImage(ctx.rawBody); });
   r.get('/api/admin/feeds', { auth: 'admin' }, () => ({ items: news.listFeeds() }));
   r.post('/api/admin/feeds', { auth: 'admin' }, (ctx) => { const nid = news.saveFeed(null, ctx.body); audit(ctx, 'feed.create', 'feed', nid); ctx.status = 201; return { id: nid }; });
   r.put('/api/admin/feeds/:id', { auth: 'admin' }, (ctx) => { news.saveFeed(id(ctx), ctx.body); audit(ctx, 'feed.update', 'feed', ctx.params.id); return { id: id(ctx) }; });

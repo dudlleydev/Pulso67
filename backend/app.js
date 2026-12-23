@@ -18,8 +18,11 @@ const { readBody, sendJson, clientIp } = require('./lib/http');
 const { safeEqual } = require('./lib/security');
 const { canAccess } = require('./models/permissions');
 const logger = require('./lib/logger');
-const news = require('./services/newsService');
+
 const settingsService = require('./services/settingsService');
+const news = require('./services/newsService');
+const articles = require('./services/articleService');
+const uploads = require('./services/uploadService');
 
 const router = buildRouter();
 const JSON_LIMIT = 100 * 1024;
@@ -30,7 +33,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' data: https:",   // fotos das notícias vêm dos sites de origem (G1, UOL...)
+  "img-src 'self' data: https:",   // fotos das notícias vêm dos sites de origem (UOL, BBC...)
   "font-src 'self' data: https://fonts.gstatic.com",
   "connect-src 'self'",
   "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
@@ -162,8 +165,9 @@ function headlinesHtml() {
   if (Date.now() - ssrCache.at < 60_000) return ssrCache.html;
   let html = '';
   try {
+    const own = articles.list({ limit: 6 }).items;
     const { items } = news.list({ limit: 12 });
-    html = items.length ? '<ul class="ssr-list">' + items.map((n) => `<li><a href="/noticia/${n.id}">${esc(n.title)}</a> <span>${esc(n.source.short)}</span></li>`).join('') + '</ul>' : '';
+    html = (items.length || own.length) ? '<ul class="ssr-list">' + own.map((a) => `<li><a href="${a.path}">${esc(a.title)}</a> <span>Pulso67</span></li>`).join('') + items.map((n) => `<li><a href="/noticia/${n.id}">${esc(n.title)}</a> <span>${esc(n.source.short)}</span></li>`).join('') + '</ul>' : '';
   } catch (e) { html = ''; }
   ssrCache = { at: Date.now(), html };
   return html;
@@ -202,6 +206,44 @@ ${n.summary ? `<p class="lead">${esc(n.summary)}</p>` : ''}
   res.end(req.method === 'HEAD' ? undefined : buf);
 }
 
+/** Matéria escrita pela equipe: /materia/ID-titulo */
+function serveMateria(req, res, rawSlug) {
+  const m = /^(\d{1,9})(?:-[a-z0-9-]*)?$/.exec(rawSlug);
+  const a = m ? articles.getPublic(Number(m[1])) : null;
+  let tpl;
+  try { tpl = fs.readFileSync(path.join(config.root, 'materia.html'), 'utf8'); } catch (e) { return send404(req, res, true); }
+  if (!a) return send404(req, res, true);
+  if (rawSlug !== a.path.slice('/materia/'.length)) { res.writeHead(301, { Location: a.path }); return res.end(); }
+  const canon = config.baseUrl + a.path;
+  const when = new Date(a.published_at).toLocaleString('pt-BR', { timeZone: config.timezone, dateStyle: 'long', timeStyle: 'short' });
+  const desc = articles.excerpt(a.subtitle || a.body, 200);
+  const article = `<nav class="crumbs" aria-label="Você está em"><a href="/">Início</a> › <a href="/#materias">Matérias</a> › ${esc(a.category_label)}</nav>
+<div class="meta"><span class="badge">${esc(a.category_label)}</span></div>
+<h1>${esc(a.title)}</h1>
+${a.subtitle ? `<p class="lead">${esc(a.subtitle)}</p>` : ''}
+<p class="byline">Por <b>${esc(a.author)}</b> · <time datetime="${esc(a.published_at)}">${esc(when)}</time></p>
+${a.image ? `<figure class="art-img"><img src="${esc(a.image)}" alt="${esc(a.title)}">${a.image_credit ? `<figcaption>Foto: ${esc(a.image_credit)}</figcaption>` : ''}</figure>` : ''}
+<div class="art-body">${articles.bodyHtml(a.body, esc)}</div>
+<div class="art-actions"><a class="btn wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(a.title + ' ' + canon)}">Compartilhar no WhatsApp</a>
+<a class="btn orange" href="/contato.html">Comunicar erro ou enviar sugestão</a></div>`;
+  const img = a.image ? config.baseUrl + a.image : config.baseUrl + '/assets/img/logo.jpg';
+  const body = tpl.replace('<!--ARTICLE-->', article).replace(/\{\{TITLE\}\}/g, esc(a.title)).replace(/\{\{DESC\}\}/g, esc(desc || a.title))
+    .replace(/\{\{IMG\}\}/g, esc(img)).replace(/\{\{CANON\}\}/g, esc(canon)).replace(/\{\{BASE\}\}/g, config.baseUrl);
+  const buf = Buffer.from(body);
+  res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+  res.end(req.method === 'HEAD' ? undefined : buf);
+}
+
+/** Fotos enviadas pelo painel (ficam numa pasta fora do código). */
+function serveUpload(req, res, name) {
+  const f = uploads.fileOf(name);
+  if (!f) return send404(req, res, false);
+  const st = fs.statSync(f.full);
+  res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(f.full).pipe(res);
+}
+
 /** robots.txt e sitemap.xml gerados com o endereço público (BASE_URL). */
 function serveSeo(req, res, pathname) {
   const base = config.baseUrl;
@@ -215,7 +257,7 @@ function serveSeo(req, res, pathname) {
     const pages = [['/', 'hourly', '1.0'], ['/denuncia.html', 'monthly', '0.7'], ['/contato.html', 'monthly', '0.6'], ['/privacidade.html', 'yearly', '0.3']];
     body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
       + pages.map(([p, ch, pr]) => `  <url><loc>${base}${p}</loc><lastmod>${day}</lastmod><changefreq>${ch}</changefreq><priority>${pr}</priority></url>`).join('\n')
-      + '\n' + news.recentIds(200).map((nid) => `  <url><loc>${base}/noticia/${nid}</loc><changefreq>never</changefreq><priority>0.5</priority></url>`).join('\n') + '\n</urlset>\n';
+      + '\n' + articles.recentIds(200).map((ap) => `  <url><loc>${base}${ap}</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>`).join('\n') + '\n' + news.recentIds(200).map((nid) => `  <url><loc>${base}/noticia/${nid}</loc><changefreq>never</changefreq><priority>0.5</priority></url>`).join('\n') + '\n</urlset>\n';
   }
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'public, max-age=3600' });
   res.end(req.method === 'HEAD' ? undefined : body);
@@ -231,6 +273,10 @@ function serveStatic(req, res, pathname) {
   if (p.includes('\0') || p.includes('\\')) { res.writeHead(400); return res.end(); }
   if (p === '/admin') { res.writeHead(301, { Location: '/admin/' }); return res.end(); }
   if (p === '/robots.txt' || p === '/sitemap.xml') return serveSeo(req, res, p);
+  const mat = /^\/materia\/([^/]+)\/?$/.exec(p);
+  if (mat) return serveMateria(req, res, mat[1]);
+  const upl = /^\/uploads\/([^/]+)$/.exec(p);
+  if (upl) return serveUpload(req, res, upl[1]);
   const art = /^\/noticia\/([^/]+)\/?$/.exec(p);
   if (art) return serveArticle(req, res, art[1]);
   if (p === '/' || p === '/index.html') return serveIndex(req, res);

@@ -63,6 +63,7 @@ function build() {
     trustProxy: bool('TRUST_PROXY', false),
     timezone,
     dbPath: abs(str('DATABASE_PATH', 'data/pulso67.db')),
+    uploadDir: str('UPLOAD_DIR', '') ? abs(str('UPLOAD_DIR')) : (abs(str('DATABASE_PATH', 'data/pulso67.db')) === ':memory:' ? require('node:path').join(require('node:os').tmpdir(), 'pulso67-uploads-' + process.pid) : path.join(path.dirname(abs(str('DATABASE_PATH', 'data/pulso67.db'))), 'uploads')),
     news: {
       refreshMinutes: Math.max(1, num('NEWS_REFRESH_MINUTES', 5)),   // de quantos em quantos minutos busca os feeds
       keepDays: Math.max(1, num('NEWS_KEEP_DAYS', 30)),              // notícias mais antigas que isso são apagadas
