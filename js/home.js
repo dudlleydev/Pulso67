@@ -2,12 +2,14 @@
 /* Página inicial: manchetes por RSS, atualização automática, filtro por fonte e busca. */
 (function () {
   const { esc, $, api, ago, hm } = P;
-  const state = { source: '', q: '', page: 1, pages: 1, topId: 0, items: [], sources: [] };
+  const REG = { ms: 'Mato Grosso do Sul', brasil: 'Brasil', mundo: 'Mundo' };
+  const state = { region: '', source: '', q: '', page: 1, pages: 1, topId: 0, items: [], sources: [] };
   const listEl = $('#list'), heroEl = $('#hero'), moreEl = $('#more'), chipsEl = $('#chips'), titleEl = $('#list-title');
   const POLL_MS = 60_000;
 
   const params = new URLSearchParams(location.search);
   state.source = /^\d+$/.test(params.get('fonte') || '') ? params.get('fonte') : '';
+  state.region = REG[params.get('regiao')] ? params.get('regiao') : '';
   state.q = (params.get('q') || '').slice(0, 80);
 
   const img = (n) => (n.image ? '<img data-news="1" src="' + esc(n.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '');
@@ -37,6 +39,7 @@
     if (reset) { state.page = 1; }
     const qs = new URLSearchParams({ page: state.page, limit: 20 });
     if (state.source) qs.set('source', state.source);
+    if (state.region) qs.set('region', state.region);
     if (state.q) qs.set('q', state.q);
     let data;
     try { data = await api('/api/news?' + qs); }
@@ -46,12 +49,12 @@
     else state.items = state.items.concat(data.items);
     const searching = !!state.q;
     if (reset) {
-      const hl = !searching && !state.source;
+      const hl = !searching && !state.source && !state.region;
       if (hl) hero(data.items); else heroEl.hidden = true;
       if (hl) ticker(data.items); else { const t = $('#ticker'); if (t) t.hidden = true; }
-      titleEl.textContent = searching ? 'Resultados para “' + state.q + '”' : 'Últimas notícias';
+      titleEl.textContent = searching ? 'Resultados para “' + state.q + '”' : state.region ? 'Notícias — ' + REG[state.region] : 'Últimas notícias';
     }
-    const skip = (reset && !state.q && !state.source) ? new Set(state.items.filter((n) => n.image).slice(0, 5).map((n) => n.id)) : new Set();
+    const skip = (reset && !state.q && !state.source && !state.region) ? new Set(state.items.filter((n) => n.image).slice(0, 5).map((n) => n.id)) : new Set();
     const shown = reset ? state.items.filter((n) => !skip.has(n.id) || heroEl.hidden) : data.items;
     const html = shown.map(item).join('');
     if (reset) listEl.innerHTML = html || '<div class="empty">' + (state.q ? 'Nenhuma notícia encontrada para essa busca.' : 'As notícias aparecerão aqui em instantes. Volte em alguns minutos.') + '</div>';
@@ -69,19 +72,29 @@
     } catch (e) { /* tenta de novo no próximo ciclo */ }
   }
 
+  function url() {
+    const q = new URLSearchParams();
+    if (state.region) q.set('regiao', state.region);
+    if (state.source) q.set('fonte', state.source);
+    return q.toString() ? '/?' + q : '/';
+  }
   function buildChips() {
     if (!state.sources.length) { chipsEl.hidden = true; return; }
-    const all = [{ id: '', short: 'Todas' }].concat(state.sources);
-    chipsEl.innerHTML = all.map((s) => '<button type="button" class="chip" data-s="' + esc(s.id) + '" aria-pressed="' + (String(s.id) === String(state.source)) + '">' + esc(s.short) + '</button>').join('');
+    const regs = Object.keys(REG).filter((r) => state.sources.some((s) => s.region === r));
+    const btn = (attr, val, text, on) => '<button type="button" class="chip" ' + attr + '="' + esc(val) + '" aria-pressed="' + on + '">' + esc(text) + '</button>';
+    let html = btn('data-r', '', 'Todas', !state.region && !state.source) + regs.map((r) => btn('data-r', r, REG[r], state.region === r && !state.source)).join('');
+    const inReg = state.region ? state.sources.filter((s) => s.region === state.region) : [];
+    if (inReg.length > 1) html += '<span class="chip-sep" aria-hidden="true">|</span>' + inReg.map((s) => btn('data-s', s.id, s.short, String(s.id) === String(state.source))).join('');
+    chipsEl.innerHTML = html;
     chipsEl.onclick = (ev) => {
-      const b = ev.target.closest('[data-s]'); if (!b) return;
-      state.source = b.dataset.s; state.q = '';
-      history.replaceState(null, '', state.source ? '/?fonte=' + state.source : '/');
+      const b = ev.target.closest('[data-r],[data-s]'); if (!b) return;
+      if (b.hasAttribute('data-s')) state.source = b.dataset.s;
+      else { state.region = b.dataset.r; state.source = ''; }
+      state.q = '';
+      history.replaceState(null, '', url());
       const si = $('#q'); if (si) si.value = '';
       buildChips(); load(true);
     };
-    const nav = $('#nav-sources');
-    if (nav) nav.innerHTML = state.sources.map((s) => '<a href="/?fonte=' + esc(s.id) + '" data-s="' + esc(s.id) + '">' + esc(s.short) + '</a>').join('');
     const src = $('#src-list'); if (src) src.innerHTML = state.sources.map((s) => '<li>' + (s.site_url ? '<a href="' + esc(s.site_url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.name) + '</a>' : esc(s.name)) + '</li>').join('');
   }
 
@@ -90,6 +103,7 @@
     if (site) Forms.denuncia($('#side-denuncia'), site.categories, { id: 'sd' });
     const si = $('#q'); if (si) si.value = state.q;
     try { state.sources = (await api('/api/sources')).items; } catch (e) { /* segue sem filtro */ }
+    if (state.source && !state.region) { const sf = state.sources.find((s) => String(s.id) === state.source); if (sf) state.region = sf.region; }
     buildChips();
     await load(true);
     moreEl.addEventListener('click', async () => { state.page += 1; moreEl.disabled = true; await load(false); moreEl.disabled = false; });

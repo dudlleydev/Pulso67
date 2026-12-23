@@ -204,3 +204,4 @@ footer img{height:54px;width:auto;background:#fff;padding:6px 10px;border-radius
   .wa-float span{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+.chip-sep{color:var(--line);align-self:center}

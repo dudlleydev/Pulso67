@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS feeds (
   short_name      TEXT NOT NULL DEFAULT '',
   url             TEXT NOT NULL UNIQUE,
   site_url        TEXT NOT NULL DEFAULT '',
+  region          TEXT NOT NULL DEFAULT 'brasil',
   position        INTEGER NOT NULL DEFAULT 0,
   active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   last_fetched_at TEXT,

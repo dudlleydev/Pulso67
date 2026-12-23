@@ -127,6 +127,7 @@
       title: x.id ? 'Editar fonte' : 'Nova fonte',
       html: UI.field('name', 'Nome (aparece no site)', UI.input('name', x.name, 'maxlength="60" placeholder="G1 Mato Grosso do Sul"')) +
         UI.field('short_name', 'Rótulo curto (selo da notícia)', UI.input('short_name', x.short_name, 'maxlength="14" placeholder="G1 MS"')) +
+        UI.field('region', 'Região', UI.select('region', [['ms', 'Mato Grosso do Sul'], ['brasil', 'Brasil'], ['mundo', 'Mundo']], x.region || 'brasil')) +
         UI.field('url', 'Endereço do feed RSS', UI.input('url', x.url, 'inputmode="url" placeholder="https://..."'), { hint: 'Precisa ser um endereço de feed RSS ou Atom público.' }) +
         UI.field('site_url', 'Site do veículo (opcional)', UI.input('site_url', x.site_url, 'inputmode="url"')) +
         UI.field('position', 'Ordem no menu', UI.input('position', x.position == null ? 99 : x.position, 'inputmode="numeric"')) + UI.check('active', 'Ativa (aparece no site)', x.id ? x.active : true),

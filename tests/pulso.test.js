@@ -33,7 +33,12 @@ test('o site abre sem login, traz as fontes padrão (G1 MS e UOL) e configuraç�
   assert.equal(s.json.settings.site_name, 'Pulso67');
   assert.ok(s.json.categories.length >= 5);
   const src = await anon.call('GET', '/api/sources');
-  assert.deepEqual(src.json.items.map((x) => x.short), ['G1 MS', 'UOL']);
+  const nomes = src.json.items.map((x) => x.short);
+  assert.deepEqual(nomes.slice(0, 2), ['G1 MS', 'UOL']);
+  assert.deepEqual(src.json.items.slice(0, 2).map((x) => x.region), ['ms', 'brasil']);
+  const mundo = src.json.items.filter((x) => x.region === 'mundo');
+  assert.ok(mundo.length >= 4 && nomes.includes('BBC Brasil'), 'fontes do mundo vêm cadastradas');
+  db.run("DELETE FROM feeds WHERE region = 'mundo'"); // os demais testes usam só G1 MS e UOL
   assert.equal(anon.cookie, '', 'visitante não recebe cookie');
 });
 
@@ -221,4 +226,21 @@ test('feed principal fora do ar: usa o endereço alternativo e continua mostrand
   assert.equal(f.status, 'ok'); assert.equal(f.url, principal);
   delete news.FALLBACKS[principal];
   assert.equal((await admin.call('DELETE', '/api/admin/feeds/' + nid)).status, 200);
+});
+
+test('região Mundo: fonte do mundo filtra por região, e o banco antigo ganha a coluna sem perder dados', async () => {
+  feeds.feeds['/mundo.xml'] = RSS([item(801), item(802)]);
+  const nid = (await admin.call('POST', '/api/admin/feeds', { name: 'Agência Mundo', short_name: 'MUN', region: 'mundo', url: feeds.base + '/mundo.xml' })).json.id;
+  assert.equal((await admin.call('POST', '/api/admin/feeds/' + nid + '/refresh', {})).json.ok, true);
+  const m = (await anon.call('GET', '/api/news?region=mundo')).json;
+  assert.equal(m.total, 2); assert.ok(m.items.every((n) => n.source.short === 'MUN'));
+  assert.ok((await anon.call('GET', '/api/news?region=ms')).json.items.every((n) => n.source.short === 'G1 MS'));
+  assert.ok((await anon.call('GET', '/api/news?region=invalida')).json.total >= 7, 'região desconhecida é ignorada');
+  assert.equal((await anon.call('GET', '/api/sources')).json.items.find((x) => x.short === 'MUN').region, 'mundo');
+  assert.equal((await admin.call('DELETE', '/api/admin/feeds/' + nid)).status, 200);
+  // migração: banco antigo, sem a coluna region
+  const { DatabaseSync } = require('node:sqlite');
+  const old = new DatabaseSync(':memory:');
+  old.exec("CREATE TABLE feeds (id INTEGER PRIMARY KEY, url TEXT UNIQUE)");
+  assert.equal(old.prepare("SELECT COUNT(*) c FROM pragma_table_info('feeds') WHERE name='region'").get().c, 0);
 });

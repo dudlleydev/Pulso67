@@ -18,17 +18,37 @@ const MAX_BYTES = 3 * 1024 * 1024;
 const TIMEOUT_MS = 15_000;
 
 /** Fontes cadastradas na primeira execução. Podem ser editadas no painel (Fontes de notícias). */
+const REGIONS = { ms: 'Mato Grosso do Sul', brasil: 'Brasil', mundo: 'Mundo' };
+const GOOGLE_MUNDO = 'https://news.google.com/rss/headlines/section/topic/WORLD?hl=pt-BR&gl=BR&ceid=BR:pt-419';
 const DEFAULT_FEEDS = [
-  { name: 'G1 Mato Grosso do Sul', short_name: 'G1 MS', url: 'https://g1.globo.com/rss/g1/mato-grosso-do-sul/', site_url: 'https://g1.globo.com/ms/mato-grosso-do-sul/' },
-  { name: 'UOL Notícias', short_name: 'UOL', url: 'https://rss.uol.com.br/feed/noticias.xml', site_url: 'https://www.uol.com.br/' },
+  { name: 'G1 Mato Grosso do Sul', short_name: 'G1 MS', region: 'ms', url: 'https://g1.globo.com/rss/g1/mato-grosso-do-sul/', site_url: 'https://g1.globo.com/ms/mato-grosso-do-sul/' },
+  { name: 'UOL Notícias', short_name: 'UOL', region: 'brasil', url: 'https://rss.uol.com.br/feed/noticias.xml', site_url: 'https://www.uol.com.br/' },
+];
+/** Fontes do mundo todo (adicionadas uma única vez em bancos que já existiam). */
+const WORLD_FEEDS = [
+  { name: 'G1 Mundo', short_name: 'G1 Mundo', region: 'mundo', url: 'https://g1.globo.com/rss/g1/mundo/', site_url: 'https://g1.globo.com/mundo/' },
+  { name: 'BBC News Brasil', short_name: 'BBC Brasil', region: 'mundo', url: 'https://feeds.bbci.co.uk/portuguese/rss.xml', site_url: 'https://www.bbc.com/portuguese' },
+  { name: 'DW Brasil', short_name: 'DW', region: 'mundo', url: 'https://rss.dw.com/xml/rss-br-all', site_url: 'https://www.dw.com/pt-br/' },
+  { name: 'Google Notícias — Mundo', short_name: 'Google Mundo', region: 'mundo', url: GOOGLE_MUNDO, site_url: 'https://news.google.com/' },
+  { name: 'BBC World (inglês)', short_name: 'BBC World', region: 'mundo', url: 'https://feeds.bbci.co.uk/news/world/rss.xml', site_url: 'https://www.bbc.com/news/world' },
 ];
 /** Se o endereço principal falhar, tenta estes (o painel continua mostrando o endereço cadastrado). */
 const FALLBACKS = {
+  'https://g1.globo.com/rss/g1/mundo/': [GOOGLE_MUNDO],
   'https://g1.globo.com/rss/g1/mato-grosso-do-sul/': ['https://news.google.com/rss/search?q=site:g1.globo.com/ms&hl=pt-BR&gl=BR&ceid=BR:pt-419'],
 };
 function seedFeeds() {
-  if (db.get('SELECT 1 AS x FROM feeds LIMIT 1')) return;
-  DEFAULT_FEEDS.forEach((f, i) => db.run('INSERT INTO feeds (name, short_name, url, site_url, position) VALUES (?, ?, ?, ?, ?)', f.name, f.short_name, f.url, f.site_url, i));
+  // bancos criados por versões antigas não têm a coluna "region"
+  if (!db.all('PRAGMA table_info(feeds)').some((c) => c.name === 'region')) {
+    db.exec("ALTER TABLE feeds ADD COLUMN region TEXT NOT NULL DEFAULT 'brasil'");
+    db.run("UPDATE feeds SET region = 'ms' WHERE url = ?", DEFAULT_FEEDS[0].url);
+  }
+  const ins = (f, i) => db.run('INSERT OR IGNORE INTO feeds (name, short_name, region, url, site_url, position) VALUES (?, ?, ?, ?, ?, ?)', f.name, f.short_name, f.region, f.url, f.site_url, i);
+  if (!db.get('SELECT 1 AS x FROM feeds LIMIT 1')) DEFAULT_FEEDS.forEach(ins);
+  if (!db.get("SELECT 1 AS x FROM settings WHERE key = 'world_feeds_added'")) {
+    WORLD_FEEDS.forEach((f, i) => ins(f, 10 + i));
+    db.run("INSERT INTO settings (key, value) VALUES ('world_feeds_added', '1')");
+  }
 }
 
 /* ---- segurança do endereço do feed (evita que o servidor seja usado para acessar redes internas) ---- */
@@ -160,11 +180,12 @@ const iso = (s) => (s ? String(s).replace(' ', 'T') + 'Z' : null);
 const pubItem = (r, full) => ({ id: r.id, title: r.title, link: r.link, summary: full ? r.summary : truncate(r.summary, 260), image: r.image_url, published_at: iso(r.published_at), source: { id: r.feed_id, name: r.feed_name, short: r.feed_short || r.feed_name } });
 const likeOf = (q) => '%' + String(q).trim().slice(0, 80).replace(/[\\%_]/g, '\\$&') + '%';
 
-function list({ source, q, page = 1, limit = 20 } = {}) {
+function list({ source, region, q, page = 1, limit = 20 } = {}) {
   limit = Math.min(40, Math.max(1, Number(limit) || 20));
   page = Math.max(1, Number(page) || 1);
   const where = ['n.hidden = 0', 'f.active = 1']; const args = [];
   if (source && Number.isInteger(Number(source))) { where.push('n.feed_id = ?'); args.push(Number(source)); }
+  if (region && REGIONS[region]) { where.push('f.region = ?'); args.push(region); }
   if (q && String(q).trim()) { const like = likeOf(q); where.push("(n.title LIKE ? ESCAPE '\\' OR n.summary LIKE ? ESCAPE '\\')"); args.push(like, like); }
   const W = where.join(' AND ');
   const total = db.get(`SELECT COUNT(*) AS n FROM news n JOIN feeds f ON f.id = n.feed_id WHERE ${W}`, ...args).n;
@@ -180,7 +201,7 @@ function status(afterId) {
   const fresh = Number.isInteger(a) && a > 0 ? db.get(`SELECT COUNT(*) AS n ${base} AND n.id > ?`, a).n : 0;
   return { latest_id: latest, new_count: fresh, updated_at: iso(db.get('SELECT MAX(last_ok_at) AS t FROM feeds WHERE active = 1').t) };
 }
-const publicSources = () => db.all('SELECT id, name, short_name, site_url FROM feeds WHERE active = 1 ORDER BY position, id').map((f) => ({ id: f.id, name: f.name, short: f.short_name || f.name, site_url: f.site_url }));
+const publicSources = () => db.all('SELECT id, name, short_name, site_url, region FROM feeds WHERE active = 1 ORDER BY position, id').map((f) => ({ id: f.id, name: f.name, short: f.short_name || f.name, site_url: f.site_url, region: f.region }));
 
 /** Uma notícia visível (para a página /noticia/ID). null se não existir ou estiver oculta. */
 function getPublic(id) {
@@ -190,7 +211,7 @@ function getPublic(id) {
 const recentIds = (limit = 200) => db.all('SELECT n.id FROM news n JOIN feeds f ON f.id = n.feed_id WHERE n.hidden = 0 AND f.active = 1 ORDER BY n.published_at DESC LIMIT ?', limit).map((r) => r.id);
 
 /* ------------------------------ painel ------------------------------ */
-const feedView = (f) => ({ id: f.id, name: f.name, short_name: f.short_name, url: f.url, site_url: f.site_url, position: f.position, active: !!f.active, status: f.last_status, error: f.last_error, last_fetched_at: iso(f.last_fetched_at), last_ok_at: iso(f.last_ok_at), last_count: f.last_count, stored: f.stored || 0 });
+const feedView = (f) => ({ id: f.id, name: f.name, short_name: f.short_name, url: f.url, site_url: f.site_url, region: f.region, position: f.position, active: !!f.active, status: f.last_status, error: f.last_error, last_fetched_at: iso(f.last_fetched_at), last_ok_at: iso(f.last_ok_at), last_count: f.last_count, stored: f.stored || 0 });
 const listFeeds = () => db.all('SELECT f.*, (SELECT COUNT(*) FROM news n WHERE n.feed_id = f.id) AS stored FROM feeds f ORDER BY position, id').map(feedView);
 
 function saveFeed(id, body) {
@@ -199,6 +220,7 @@ function saveFeed(id, body) {
   f.str('short_name', 'Rótulo curto', { max: 14, required: false });
   const url = f.str('url', 'Endereço do RSS', { max: 500 });
   f.str('site_url', 'Site do veículo', { max: 300, required: false });
+  const region = f.str('region', 'Região', { max: 10, required: false });
   f.int('position', 'Ordem', { min: 0, max: 999, required: false });
   f.bool('active', { def: true });
   const v = f.done();
@@ -206,11 +228,12 @@ function saveFeed(id, body) {
   if (!clean) throw E.validation({ url: 'Use um endereço completo começando com http:// ou https://' });
   const site = v.site_url ? safeUrl(v.site_url) : '';
   if (v.site_url && !site) throw E.validation({ site_url: 'Endereço do site inválido.' });
+  const reg = REGIONS[region] ? region : 'brasil';
   const dup = db.get('SELECT id FROM feeds WHERE url = ?', clean);
   if (dup && dup.id !== id) throw E.conflict('Esta fonte já está cadastrada.', 'CONFLICT', { url: 'Já cadastrada.' });
-  if (!id) return db.run('INSERT INTO feeds (name, short_name, url, site_url, position, active) VALUES (?, ?, ?, ?, ?, ?)', v.name, v.short_name || v.name, clean, site || '', v.position ?? 99, v.active ? 1 : 0).lastInsertRowid;
+  if (!id) return db.run('INSERT INTO feeds (name, short_name, region, url, site_url, position, active) VALUES (?, ?, ?, ?, ?, ?, ?)', v.name, v.short_name || v.name, reg, clean, site || '', v.position ?? 99, v.active ? 1 : 0).lastInsertRowid;
   if (!db.get('SELECT id FROM feeds WHERE id = ?', id)) throw E.notFound('Fonte não encontrada.');
-  db.run('UPDATE feeds SET name = ?, short_name = ?, url = ?, site_url = ?, position = ?, active = ? WHERE id = ?', v.name, v.short_name || v.name, clean, site || '', v.position ?? 99, v.active ? 1 : 0, id);
+  db.run('UPDATE feeds SET name = ?, short_name = ?, region = ?, url = ?, site_url = ?, position = ?, active = ? WHERE id = ?', v.name, v.short_name || v.name, reg, clean, site || '', v.position ?? 99, v.active ? 1 : 0, id);
   return id;
 }
 function deleteFeed(id) { if (!db.run('DELETE FROM feeds WHERE id = ?', id).changes) throw E.notFound('Fonte não encontrada.'); }
@@ -233,4 +256,4 @@ const counts = () => ({
   last_ok_at: iso(db.get('SELECT MAX(last_ok_at) AS t FROM feeds').t),
 });
 
-module.exports = { FALLBACKS, getPublic, recentIds, seedFeeds, refreshAll, refreshOne, startScheduler, stopScheduler, list, status, publicSources, listFeeds, saveFeed, deleteFeed, adminList, setHidden, counts };
+module.exports = { REGIONS, FALLBACKS, getPublic, recentIds, seedFeeds, refreshAll, refreshOne, startScheduler, stopScheduler, list, status, publicSources, listFeeds, saveFeed, deleteFeed, adminList, setHidden, counts };
