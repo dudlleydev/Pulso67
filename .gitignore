@@ -1,0 +1,26 @@
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+
+# Banco de dados e chaves locais (gerados ao rodar)
+data/*
+!data/.gitkeep
+
+# Imagens enviadas pelo painel admin
+uploads/*
+!uploads/.gitkeep
+
+# Dependências, logs e arquivos de sistema
+node_modules/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+
+# Pacotes gerados
+*.zip
