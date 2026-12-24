@@ -114,13 +114,13 @@
   }
 
   (async function boot() {
+    loadOwn(); // as matérias escritas no painel não dependem das notícias automáticas
     const site = await P.init();
     if (site) Forms.denuncia($('#side-denuncia'), site.categories, { id: 'sd' });
     const si = $('#q'); if (si) si.value = state.q;
     try { state.sources = (await api('/api/sources')).items; } catch (e) { /* segue sem filtro */ }
     if (state.source && !state.region) { const sf = state.sources.find((s) => String(s.id) === state.source); if (sf) state.region = sf.region; }
     buildChips();
-    loadOwn();
     await load(true);
     moreEl.addEventListener('click', async () => { state.page += 1; moreEl.disabled = true; await load(false); moreEl.disabled = false; });
     $('#newbar button').addEventListener('click', () => { $('#newbar').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); load(true); });

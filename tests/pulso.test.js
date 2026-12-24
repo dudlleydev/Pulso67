@@ -295,3 +295,9 @@ test('o G1 não é mais fonte padrão e bancos antigos perdem as fontes do G1 um
   db.run("DELETE FROM feeds WHERE short_name = 'G1'");
   assert.ok(DatabaseSync);
 });
+
+test('arquivos JS e CSS das páginas levam um número de versão (o navegador baixa o novo após o deploy)', async () => {
+  const h = await (await fetch(ctx.base + '/')).text();
+  assert.match(h, /src="\/js\/home\.js\?v=[a-z0-9]+"/); assert.match(h, /href="\/css\/site\.css\?v=[a-z0-9]+"/);
+  assert.equal((await fetch(ctx.base + '/js/home.js?v=abc')).status, 200, 'o arquivo continua servido com ?v=');
+});

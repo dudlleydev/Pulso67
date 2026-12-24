@@ -136,6 +136,10 @@ async function handleApi(req, res, url) {
 }
 
 /* ------------------------------ arquivos estáticos ------------------------------ */
+/** Muda a cada inicialização: o navegador (e o cache da hospedagem) baixa JS/CSS novos após cada deploy. */
+const ASSET_V = Date.now().toString(36);
+const bust = (html) => html.replace(/(src|href)="(\/(?:js|css)\/[^"?]+)"/g, `$1="$2?v=${ASSET_V}"`);
+
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -150,7 +154,7 @@ const ADMIN_DIRS = new Set(['css', 'js']);
 function send404(req, res, wantsHtml) {
   const file = path.join(config.root, '404.html');
   if (wantsHtml && fs.existsSync(file)) {
-    const body = Buffer.from(fs.readFileSync(file, 'utf8').replace(/\{\{BASE\}\}/g, config.baseUrl));
+    const body = Buffer.from(bust(fs.readFileSync(file, 'utf8').replace(/\{\{BASE\}\}/g, config.baseUrl)));
     res.writeHead(404, { 'Content-Type': MIME['.html'], 'Content-Length': body.length, 'Cache-Control': 'no-cache' });
     res.end(req.method === 'HEAD' ? undefined : body);
     return;
@@ -175,7 +179,7 @@ function headlinesHtml() {
 function serveIndex(req, res) {
   let body;
   try { body = fs.readFileSync(path.join(config.root, 'index.html'), 'utf8'); } catch (e) { return send404(req, res, true); }
-  body = body.replace('<!--HEADLINES-->', headlinesHtml()).replace(/\{\{BASE\}\}/g, config.baseUrl);
+  body = bust(body.replace('<!--HEADLINES-->', headlinesHtml()).replace(/\{\{BASE\}\}/g, config.baseUrl));
   const buf = Buffer.from(body);
   res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
   res.end(req.method === 'HEAD' ? undefined : buf);
@@ -229,7 +233,7 @@ ${a.image ? `<figure class="art-img"><img src="${esc(a.image)}" alt="${esc(a.tit
   const img = a.image ? config.baseUrl + a.image : config.baseUrl + '/assets/img/logo.jpg';
   const body = tpl.replace('<!--ARTICLE-->', article).replace(/\{\{TITLE\}\}/g, esc(a.title)).replace(/\{\{DESC\}\}/g, esc(desc || a.title))
     .replace(/\{\{IMG\}\}/g, esc(img)).replace(/\{\{CANON\}\}/g, esc(canon)).replace(/\{\{BASE\}\}/g, config.baseUrl);
-  const buf = Buffer.from(body);
+  const buf = Buffer.from(bust(body));
   res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
   res.end(req.method === 'HEAD' ? undefined : buf);
 }
@@ -307,7 +311,7 @@ function serveStatic(req, res, pathname) {
   const ims = Date.parse(req.headers['if-modified-since'] || '');
   if (Number.isFinite(ims) && ims >= Math.floor(st.mtimeMs / 1000) * 1000) { res.writeHead(304, headers); return res.end(); }
   if (ext === '.html' && !isAdmin) { // páginas públicas: troca {{BASE}} pelo endereço real do site (canonical, og:url)
-    const buf = Buffer.from(fs.readFileSync(full, 'utf8').replace(/\{\{BASE\}\}/g, config.baseUrl));
+    const buf = Buffer.from(bust(fs.readFileSync(full, 'utf8').replace(/\{\{BASE\}\}/g, config.baseUrl)));
     headers['Content-Length'] = buf.length;
     res.writeHead(parts[0] === '404.html' ? 404 : 200, headers);
     return res.end(req.method === 'HEAD' ? undefined : buf);
